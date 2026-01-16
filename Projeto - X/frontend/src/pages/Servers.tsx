@@ -1,0 +1,21 @@
+import React from 'react';
+
+const Servers = () => {
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-6">
+        <h1 className="text-3xl font-bold text-gray-800">Servers</h1>
+        <button className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded">
+          Create Server
+        </button>
+      </div>
+      <div className="bg-white rounded-lg shadow">
+        <div className="p-6">
+          <p className="text-gray-500">No servers found. Create your first server to get started.</p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default Servers;
