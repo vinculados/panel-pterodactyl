@@ -1,188 +1,200 @@
 #!/bin/bash
 
-# Hype Panel Installation Script
-# Compatible with Debian 10+/Ubuntu 18.04+ LTS
+# Script de Instalação Automática do Pterodactyl Panel
+# Versão: 1.0
+# Compatível com Ubuntu 20.04/22.04
 
 set -e
 
-# Colors for output
+# Cores para output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
-# Logging function
+# Funções de logging
 log() {
     echo -e "${BLUE}[INFO]${NC} $1"
 }
 
 success() {
-    echo -e "${GREEN}[SUCCESS]${NC} $1"
+    echo -e "${GREEN}[SUCESSO]${NC} $1"
 }
 
 warning() {
-    echo -e "${YELLOW}[WARNING]${NC} $1"
+    echo -e "${YELLOW}[AVISO]${NC} $1"
 }
 
 error() {
-    echo -e "${RED}[ERROR]${NC} $1"
+    echo -e "${RED}[ERRO]${NC} $1"
 }
 
-# Check if running as root
+# Verifica se é root
 check_root() {
     if [[ $EUID -ne 0 ]]; then
-        error "This script must be run as root"
+        error "Esse script precisa ser executado como root!"
         exit 1
     fi
 }
 
-# Detect OS and version
+# Detecta sistema operacional
 detect_os() {
-    if [ -f /etc/os-release ]; then
-        . /etc/os-release
-        OS=$NAME
-        VERSION=$VERSION_ID
-    else
-        error "Cannot detect OS"
+    if ! command -v lsb_release &> /dev/null; then
+        error "lsb_release não encontrado. Instale com: apt install lsb-release"
         exit 1
     fi
     
-    log "Detected OS: $OS $VERSION"
+    OS=$(lsb_release -si)
+    VERSION=$(lsb_release -sr)
+    
+    if [[ "$OS" != "Ubuntu" ]] || [[ ! "$VERSION" =~ ^(20\.04|22\.04)$ ]]; then
+        error "Sistema não suportado! Use Ubuntu 20.04 ou 22.04"
+        exit 1
+    fi
+    
+    log "Sistema detectado: $OS $VERSION"
 }
 
-# Update system packages
+# Atualiza sistema
 update_system() {
-    log "Updating system packages..."
+    log "Atualizando sistema..."
     apt update && apt upgrade -y
-    success "System packages updated"
+    success "Sistema atualizado!"
 }
 
-# Install required dependencies
+# Instala dependências básicas
 install_dependencies() {
-    log "Installing required dependencies..."
-    
-    # Install Node.js 18
-    curl -fsSL https://deb.nodesource.com/setup_18.x | bash -
-    apt-get install -y nodejs
-    
-    # Install Docker
-    curl -fsSL https://get.docker.com -o get-docker.sh
-    sh get-docker.sh
-    
-    # Install Docker Compose
-    curl -L "https://github.com/docker/compose/releases/download/v2.20.2/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
-    chmod +x /usr/local/bin/docker-compose
-    
-    # Install other dependencies
-    apt-get install -y \
-        git \
+    log "Instalando dependências..."
+    apt install -y \
         curl \
         wget \
+        git \
         unzip \
-        ufw \
-        fail2ban
+        software-properties-common \
+        ca-certificates \
+        gnupg \
+        lsb-release
     
-    success "Dependencies installed"
+    success "Dependências instaladas!"
 }
 
-# Configure firewall
+# Configura firewall básico
 configure_firewall() {
-    log "Configuring firewall..."
+    log "Configurando firewall..."
     
-    # Enable UFW
+    # Instala UFW se não estiver presente
+    if ! command -v ufw &> /dev/null; then
+        apt install -y ufw
+    fi
+    
+    # Habilita UFW
     ufw --force enable
     
-    # Allow SSH (port 22)
+    # Regras básicas
     ufw allow ssh
-    
-    # Allow web interface (port 80, 443)
     ufw allow 80/tcp
     ufw allow 443/tcp
+    ufw allow 8080/tcp  # Porta do painel
+    ufw allow 2022/tcp  # Porta do daemon
     
-    # Allow Docker ports
-    ufw allow 3000/tcp
-    ufw allow 3001/tcp
-    
-    success "Firewall configured"
+    success "Firewall configurado!"
 }
 
-# Setup Hype Panel
-setup_hype_panel() {
-    log "Setting up Hype Panel..."
+# Instala Docker e Docker Compose
+install_docker() {
+    log "Instalando Docker..."
     
-    # Create installation directory
-    INSTALL_DIR="/opt/hype-panel"
+    # Remove versões antigas
+    apt remove -y docker docker-engine docker.io containerd runc || true
+    
+    # Adiciona chave GPG oficial
+    mkdir -p /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+    
+    # Adiciona repositório
+    echo \
+      "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \
+      $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+    
+    # Instala Docker Engine
+    apt update
+    apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    
+    # Inicia e habilita Docker
+    systemctl start docker
+    systemctl enable docker
+    
+    success "Docker instalado e configurado!"
+}
+
+# Baixa e configura Pterodactyl
+setup_pterodactyl() {
+    log "Baixando Pterodactyl..."
+    
+    # Cria diretório de instalação
+    INSTALL_DIR="/var/www/pterodactyl"
     mkdir -p $INSTALL_DIR
     
-    # Clone repository (or download release)
-    if [ ! -d "$INSTALL_DIR/.git" ]; then
-        git clone https://github.com/yourusername/hype-panel.git $INSTALL_DIR
-    fi
+    # Baixa o instalador oficial
+    cd /tmp
+    curl -Lo pterodactyl-installer.sh https://pterodactyl-installer.se
+    chmod +x pterodactyl-installer.sh
     
-    cd $INSTALL_DIR
+    log "Iniciando instalador do Pterodactyl..."
+    log "Siga as instruções no terminal!"
     
-    # Set proper permissions
-    chown -R $(logname):$(logname) $INSTALL_DIR
+    # Executa o instalador oficial
+    bash pterodactyl-installer.sh
     
-    # Create environment files
-    if [ ! -f "backend/.env" ]; then
-        cp backend/.env.example backend/.env
-        # Generate JWT secret
-        sed -i "s/your-super-secret-jwt-key-here-change-in-production/$(openssl rand -hex 32)/" backend/.env
-    fi
-    
-    success "Hype Panel setup completed"
+    success "Pterodactyl instalado com sucesso!"
 }
 
-# Start services
-start_services() {
-    log "Starting Hype Panel services..."
+# Configurações pós-instalação
+post_install() {
+    log "Aplicando configurações finais..."
     
-    cd $INSTALL_DIR
+    # Permissões corretas
+    chown -R www-data:www-data /var/www/pterodactyl/*
     
-    # Build and start Docker containers
-    docker-compose up -d
+    # Reinicia serviços
+    systemctl restart nginx
+    systemctl restart php8.1-fpm
     
-    # Wait for services to start
-    sleep 30
-    
-    success "Services started successfully"
+    success "Configurações finais aplicadas!"
 }
 
-# Display completion message
-show_completion() {
+# Mostra informações de acesso
+show_access_info() {
     echo ""
-    echo "=================================="
-    echo "   HYPE PANEL INSTALLATION COMPLETE"
-    echo "=================================="
+    echo "==========================================="
+    echo "   PTERODACTYL INSTALADO COM SUCESSO!"
+    echo "==========================================="
     echo ""
-    echo "Web Interface: http://$(hostname -I | awk '{print $1}'):3000"
-    echo "API Endpoint: http://$(hostname -I | awk '{print $1}'):3001"
+    log "ACESSE O PAINEL EM:"
+    echo "URL: https://$(hostname -I | awk '{print $1}')"
     echo ""
-    echo "Default Credentials:"
-    echo "Username: admin@example.com"
-    echo "Password: admin123"
+    log "CREDENCIAIS ADMIN:"
+    echo "Usuário: admin@example.com"  
+    echo "Senha: (definida durante a instalação)"
     echo ""
-    echo "Important files:"
-    echo "- Configuration: $INSTALL_DIR/backend/.env"
-    echo "- Logs: $INSTALL_DIR/logs/"
-    echo "- Data: Docker volumes"
+    log "DAEMON (WINGS):"
+    echo "Porta: 8080"
+    echo "Token: (gerado automaticamente)"
     echo ""
-    echo "To manage services:"
-    echo "  cd $INSTALL_DIR"
-    echo "  docker-compose up -d          # Start services"
-    echo "  docker-compose down           # Stop services"
-    echo "  docker-compose logs           # View logs"
+    warning "IMPORTANTE:"
+    echo "- Configure SSL imediatamente"
+    echo "- Mude a senha admin"
+    echo "- Configure backup automático"
     echo ""
-    success "Installation completed successfully!"
+    success "Instalação concluída! 🚀"
 }
 
-# Main installation function
+# Função principal
 main() {
-    echo "=================================="
-    echo "   HYPE PANEL INSTALLATION SCRIPT"
-    echo "=================================="
+    echo "==========================================="
+    echo "   SCRIPT DE INSTALAÇÃO DO PTERODACTYL"
+    echo "==========================================="
     echo ""
     
     check_root
@@ -190,10 +202,11 @@ main() {
     update_system
     install_dependencies
     configure_firewall
-    setup_hype_panel
-    start_services
-    show_completion
+    install_docker
+    setup_pterodactyl
+    post_install
+    show_access_info
 }
 
-# Run main function
+# Executa script
 main "$@"
